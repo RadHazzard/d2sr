@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>D2R Map Seed Extractor</title>
+    <style>
+        /* Force the body to fill the screen and center its contents */
+        html, body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            font-family: sans-serif;
+            background-color: #f4f4f9; /* Soft background color */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: #333;
+        }
+
+        /* The stylized main box */
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            max-width: 500px;
+            width: 90%;
+            line-height: 1.6;
+        }
+
+        h3 { margin-top: 0; text-align: center; }
+
+        .instructions { font-size: 0.9em; color: #555; background: #f9f9f9; padding: 15px; border-radius: 5px; margin-bottom: 20px; border-left: 4px solid #0066cc; }
+        .instructions p { margin: 5px 0; }
+
+        .seed-item { cursor: pointer; color: #0066cc; font-weight: bold; text-decoration: underline; margin-right: 10px;}
+        .seed-item:hover { color: #003366; }
+        .toast { color: green; font-size: 0.8em; opacity: 0; transition: opacity 0.3s; }
+        .error { color: red; font-size: 0.9em; }
+        
+        #seedList { list-style-type: none; padding: 0; margin-top: 20px; }
+        li { margin-bottom: 10px; border-bottom: 1px solid #eee; padding-bottom: 5px; display: flex; align-items: center; justify-content: space-between; }
+        
+        .controls { display: flex; justify-content: space-between; align-items: center; margin-top: 15px; }
+
+        /* Full-screen overlay that appears only during drag */
+        body.drag-over::after {
+            content: 'Drop .d2s file anywhere!';
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(255, 255, 255, 0.9);
+            border: 4px dashed #0066cc;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 2em;
+            color: #0066cc;
+            font-weight: bold;
+            z-index: 1000;
+            pointer-events: none; /* Allows the drop event to pass through to the body */
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h3>D2R Map Seed Extractor</h3>
+        
+        <div class="instructions">
+            <p><strong>How to use:</strong> Drag and drop your <code>.d2s</code> save file anywhere on this screen.</p>
+            <p><small><em>Note: Verified for version 105 save files (V3.2 ROTW). Processing is 100% local; no files are uploaded. Clicking the seed copies it to clipboard.</em></small></p>
+        </div>
+        
+        <div class="controls">
+            <input type="file" id="fileInput" accept=".d2s" />
+            <button id="resetBtn">Reset List</button>
+        </div>
+
+        <ul id="seedList"></ul>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const fileInput = document.getElementById('fileInput');
+            const resetBtn = document.getElementById('resetBtn');
+
+            // Attach drag events to the entire document window
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                window.addEventListener(eventName, preventDefaults, false);
+            });
+
+            function preventDefaults(e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+
+            // Manage the full-screen visual overlay
+            let dragCounter = 0; // Prevents flickering when dragging over child elements
+
+            window.addEventListener('dragenter', (e) => {
+                dragCounter++;
+                document.body.classList.add('drag-over');
+            });
+
+            window.addEventListener('dragleave', (e) => {
+                dragCounter--;
+                if (dragCounter === 0) {
+                    document.body.classList.remove('drag-over');
+                }
+            });
+
+            window.addEventListener('drop', (e) => {
+                dragCounter = 0;
+                document.body.classList.remove('drag-over');
+                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    handleFile(e.dataTransfer.files[0]);
+                }
+            });
+
+            // Handle manual file selection
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files.length > 0) handleFile(e.target.files[0]);
+                // Reset input so selecting the same file twice triggers the event again
+                e.target.value = ''; 
+            });
+
+            // Handle reset button
+            resetBtn.addEventListener('click', () => {
+                document.getElementById('seedList').innerHTML = '';
+            });
+        });
+
+        function handleFile(file) {
+            if (!file) return;
+            const reader = new FileReader();
+            
+            reader.onload = function(e) {
+                const buffer = e.target.result;
+                const view = new DataView(buffer);
+                const list = document.getElementById('seedList');
+                const li = document.createElement('li');
+
+                // Ensure file is large enough and has the correct D2R Header
+                if (buffer.byteLength >= 5 && 
+                    view.getUint8(0) === 0x55 && view.getUint8(1) === 0xAA && 
+                    view.getUint8(2) === 0x55 && view.getUint8(3) === 0xAA && 
+                    view.getUint8(4) === 0x69) {
+                    
+                    const seed = view.getUint32(0x9B, true);
+                    const toastId = 'toast-' + Date.now();
+                    
+                    li.innerHTML = `
+                        <span><strong>${file.name}</strong>: 
+                        <span class="seed-item" onclick="copySeed('${seed}', '${toastId}')">${seed}</span></span>
+                        <span id="${toastId}" class="toast">Copied!</span>
+                    `;
+                } else {
+                    li.innerHTML = `<span class="error"><strong>${file.name}</strong>: Invalid file or unsupported version.</span>`;
+                }
+                
+                // Add new items to the top of the list
+                list.insertBefore(li, list.firstChild);
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        // Global function so the inline onclick handler can find it
+        window.copySeed = function(seed, toastId) {
+            navigator.clipboard.writeText(seed).then(() => {
+                const toast = document.getElementById(toastId);
+                toast.style.opacity = 1;
+                setTimeout(() => { toast.style.opacity = 0; }, 1500);
+            });
+        };
+    </script>
+</body>
+</html>
